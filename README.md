@@ -85,12 +85,13 @@ Sentry backend инициализируется до загрузки модул
 - Backend (Render): https://memehub-api.onrender.com
 - Health: https://memehub-api.onrender.com/health
 - Metrics: https://memehub-api.onrender.com/metrics
-- Публичная status page UptimeRobot: https://stats.uptimerobot.com/xyxPttnCmP
-- Better Stack Logs: https://telemetry.betterstack.com/team/0/tail
-- Sentry: https://sentry.io/
+- Публичная status page UptimeRobot: https://stats.uptimerobot.com/xyxPttnCmP/804577303
+- Better Stack Logs: https://telemetry.betterstack.com/team/t634444/tail?s=l2835439
+- Sentry: https://bsuir-dy.sentry.io/projects/node/?project=4512385509097552 и https://bsuir-dy.sentry.io/projects/memehub-frontend/?project=4512424910323792 (необходима авторизация)
 - Контакт по проекту: https://github.com/sinnemuri/ipr/issues
+- Телеграм-бот с уведомлениями: @MemeHubCIBot (уведомления поступают в личный чат владельца)
 
-Не публикуйте bot token, Sentry auth token, chat ID или другие секреты. Telegram-оповещения отправляются в настроенный приватный чат.
+Не публикуйте bot token, Sentry auth token, chat ID или другие секреты. Ссылка на бота публична, но бот отправляет уведомления только в настроенный личный чат.
 
 ## Структура
 
