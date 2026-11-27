@@ -65,9 +65,47 @@ npm --prefix client install axios tailwindcss @tailwindcss/vite
 
 `client/.env` задаёт `VITE_API_URL` (локально `http://localhost:3000`, в Netlify — URL Render API). API разрешает `http://localhost:5173` и origin, заданные в `CLIENT_URL` или `CORS_ORIGINS`.
 
-Клиент предоставляет ленту мемов с поиском (debounce), категориями, отложенной загрузкой изображений и формами регистрации/входа/CRUD. Создание требует входа, изменение доступно автору или администратору, удаление — администратору.
+### Контрольная работа № 2
 
-Workflow `.github/workflows/deploy.yml` запускается при push в `ipr22` и `kr22`: устанавливает backend/frontend, проверяет синтаксис сервера, запускает backend-тесты, проверяет lint и production-сборку клиента, затем отправляет результат в Telegram. Для уведомлений добавьте GitHub Actions secrets `TELEGRAM_TO` (chat ID) и `TELEGRAM_TOKEN` (токен бота). Render и Netlify должны быть подключены к GitHub и настроены на автоматический deploy при push в `ipr22`; сам workflow выполняет CI, а деплой запускают интеграции хостингов.
+Клиент организован по модулям:
+
+- `client/src/pages/` — лента, детали мема, авторизация, форма создания/редактирования и 404.
+- `client/src/components/` — общая навигация, карточки мемов и состояния загрузки/ошибок.
+- `client/src/api/` — Axios-инстанс и сервисы авторизации, мемов и категорий.
+- `client/src/context/` и `client/src/hooks/` — состояние авторизации и переиспользуемые React-хуки.
+
+Маршруты: `/` и `/memes` — лента; `/memes/:id` — детали; `/memes/new` — создание; `/memes/:id/edit` — редактирование; `/login` и `/register` — авторизация. Неизвестные маршруты показывают страницу 404. Создание требует входа, редактирование доступно автору или администратору, удаление — администратору; сервер повторно проверяет эти права.
+
+Реализованные оптимизации: ленивые route chunks через `React.lazy`/`Suspense`, debounce поиска 450 мс, lazy loading изображений карточек, `React.memo` для карточки и `useMemo` для производных данных/проверки прав. Форма создания сохраняет черновик в `localStorage` и удаляет его после успешного создания. Проверить разделение чанков можно по выводу `npm run build --prefix client`.
+
+Файл `client/public/_redirects` настраивает SPA fallback для Netlify: прямое открытие и обновление вложенных маршрутов возвращает клиентский `index.html`.
+
+Для локальной разработки в первом терминале запусти backend с настроенной PostgreSQL:
+
+```bash
+npm install
+npm run dev
+```
+
+Во втором терминале установи клиентские зависимости и запусти Vite:
+
+```bash
+npm ci --prefix client
+cp client/.env.example client/.env
+npm run dev --prefix client
+```
+
+В `client/.env` укажи `VITE_API_URL=http://localhost:3000`. После запуска клиент доступен по адресу http://localhost:5173. Для локальной базы предварительно настрой `DATABASE_URL` в корневом `.env`; альтернативно можно запустить инфраструктуру проекта через `docker compose up --build`.
+
+Основные проверки для КР № 2:
+
+```bash
+npm run lint --prefix client
+npm run build --prefix client
+npm test
+```
+
+Workflow `.github/workflows/deploy.yml` запускается при push в `ipr22` и `kr22`: устанавливает backend/frontend, проверяет синтаксис сервера, запускает backend-тесты, проверяет lint и production-сборку клиента, затем отправляет результат в Telegram. Для уведомлений добавьте GitHub Actions secrets `TELEGRAM_TO` (chat ID) и `TELEGRAM_TOKEN` (токен бота). Render и Netlify должны быть подключены к GitHub и настроены на автоматический deploy; если нужно опубликовать именно версию КР № 2, выберите `kr22` в настройках branch/deploy branch обоих сервисов (сейчас деплой может быть привязан к `ipr22`). Сам workflow выполняет CI, а деплой запускают интеграции хостингов.
 
 Workflow `.github/workflows/uptime-telegram.yml` проверяет backend и (если настроен `FRONTEND_URL`) frontend каждые 5 минут и отправляет Telegram-сообщение при переходе сервиса в состояние недоступности и при восстановлении. В GitHub Actions repository variables задайте `BACKEND_HEALTH_URL` (полный HTTPS URL Render `/health`) и `FRONTEND_URL` (публичный URL Netlify, отвечающий без авторизации HTTP 2xx). Workflow использует secrets `TELEGRAM_TO` и `TELEGRAM_TOKEN`, а текущее состояние хранит в GitHub Actions cache. Для расписания `ipr22` должна быть default branch.
 
@@ -179,4 +217,4 @@ curl 'http://localhost:3000/memes?sort=top'
 
 ## Git
 
-Рабочая ветка: `ipr22`.
+Рабочие ветки: `ipr22` (ИПР № 2) и `kr22` (КР № 2).

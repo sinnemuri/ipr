@@ -93,7 +93,10 @@ exports.getById = async (req, res, next) => {
       if (!allowed) return res.status(404).json({ error: 'Мем не найден' });
     }
 
-    return res.json({ meme });
+    const liked = req.user
+      ? Boolean(await Like.findOne({ where: { userId: req.user.id, memeId: meme.id } }))
+      : false;
+    return res.json({ meme, liked });
   } catch (err) {
     next(err);
   }
