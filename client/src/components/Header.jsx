@@ -1,17 +1,17 @@
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import useAuth from '../hooks/useAuth.js'
 
 export default function Header() {
-  const { user, loading, signOut } = useAuth()
+  const { user, loading, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
 
   async function handleSignOut() {
     try {
-      await signOut()
+      await logout()
       navigate('/')
     } catch (error) {
-      navigate('/')
-      console.error('Не удалось завершить серверную сессию:', error)
+      navigate('/', { state: { notice: error.response?.data?.error || 'Сессия завершена на этом устройстве.' } })
     }
   }
 
@@ -22,22 +22,33 @@ export default function Header() {
         <span>MemeHub</span>
       </Link>
       <nav className="main-nav" aria-label="Основная навигация">
-        <NavLink to="/" end>Лента</NavLink>
-        {user && <Link to="/memes/new">Добавить мем</Link>}
+        <NavLink to="/" end className={({ isActive }) => isActive ? 'active' : ''}>Лента</NavLink>
+        {user && (user.role === 'moderator' || user.role === 'admin') && (
+          <NavLink to="/moderation" className={({ isActive }) => isActive ? 'active' : ''}>
+            Модерация
+          </NavLink>
+        )}
+        {user?.role === 'admin' && (
+          <NavLink to="/admin" className={({ isActive }) => isActive ? 'active' : ''}>
+            Админка
+          </NavLink>
+        )}
+        <Link className="button button-primary header-create" to="/memes/new">
+          + Создать мем
+        </Link>
       </nav>
       <div className="header-account">
         {!loading && user ? (
           <>
-            <span className="user-label">{user.username}</span>
-            <button className="button button-quiet" onClick={handleSignOut} type="button">
+            <Link className={`user-label${location.pathname === '/profile' ? ' active' : ''}`} to="/profile">
+              @{user.username}
+            </Link>
+            <button className="header-logout" onClick={handleSignOut} type="button">
               Выйти
             </button>
           </>
         ) : !loading ? (
-          <>
-            <Link className="header-link" to="/login">Войти</Link>
-            <Link className="button button-primary header-register" to="/register">Регистрация</Link>
-          </>
+          <Link className="button button-primary header-login" to="/login">Войти</Link>
         ) : null}
       </div>
     </header>

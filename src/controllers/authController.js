@@ -1,6 +1,8 @@
 const bcrypt = require('bcrypt');
+const env = require('../config/env');
 const { User } = require('../models');
 const { logSuspicious } = require('../utils/logger');
+const { isSmtpConfigured, sendPasswordResetEmail } = require('../utils/email');
 const {
   REFRESH_COOKIE,
   signAccessToken,
@@ -54,7 +56,10 @@ exports.login = async (req, res, next) => {
     }
 
     const matches = await bcrypt.compare(password, user.passwordHash);
-    if (!matches) {
+    if (!user.isActive || !matches) {
+      if (!user.isActive) {
+        return res.status(401).json({ error: 'Неверный email или пароль' });
+      }
       user.failedLoginAttempts += 1;
       if (user.failedLoginAttempts >= MAX_FAILED) {
         user.lockUntil = new Date(Date.now() + LOCK_MS);
@@ -109,6 +114,10 @@ exports.refresh = async (req, res, next) => {
     if (!user) {
       return res.status(401).json({ error: 'Пользователь не найден' });
     }
+    if (user.isActive === false) {
+      res.clearCookie(REFRESH_COOKIE, refreshCookieOptions());
+      return res.status(401).json({ error: 'Сессия недействительна' });
+    }
 
     const valid = await compareToken(token, user.refreshTokenHash);
     if (!valid) {
@@ -153,6 +162,12 @@ exports.me = async (req, res) => {
 
 exports.forgotPassword = async (req, res, next) => {
   try {
+    if (!isSmtpConfigured() && env.isProd) {
+      const error = new Error('Сервис восстановления пароля временно недоступен.');
+      error.status = 503;
+      error.publicMessage = error.message;
+      return next(error);
+    }
     const user = await User.unscoped().findOne({
       where: { email: req.body.email.toLowerCase() },
     });
@@ -169,9 +184,20 @@ exports.forgotPassword = async (req, res, next) => {
     user.passwordResetExpires = new Date(Date.now() + RESET_TTL_MS);
     await user.save();
 
+    if (isSmtpConfigured()) {
+      try {
+        await sendPasswordResetEmail(user.email, token);
+      } catch (error) {
+        user.passwordResetTokenHash = null;
+        user.passwordResetExpires = null;
+        await user.save();
+        return next(error);
+      }
+    }
+
     return res.json({
       message: 'Если аккаунт существует, письмо со ссылкой отправлено',
-      resetToken: process.env.NODE_ENV === 'production' ? undefined : token,
+      ...(!env.isProd && !isSmtpConfigured() ? { resetToken: token } : {}),
       expiresIn: '1h',
     });
   } catch (err) {

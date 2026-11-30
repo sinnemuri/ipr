@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { listCategories } from '../api/categoryService.js'
 import { createMeme, getMeme, updateMeme } from '../api/memeService.js'
 import Loader from '../components/Loader.jsx'
+import MemeCard from '../components/MemeCard.jsx'
 import { ErrorBanner } from '../components/StatusBlocks.jsx'
 import useAuth from '../hooks/useAuth.js'
 
@@ -17,6 +18,10 @@ function getDraft() {
     localStorage.removeItem(DRAFT_KEY)
     return EMPTY_FORM
   }
+}
+
+function hasDraftContent(form) {
+  return Boolean(form.title.trim() || form.imageUrl.trim() || form.description.trim())
 }
 
 function getErrorMessage(error) {
@@ -34,14 +39,28 @@ export default function MemeFormPage() {
   const [categories, setCategories] = useState([])
   const [status, setStatus] = useState(editing ? 'loading' : 'ready')
   const [error, setError] = useState('')
+  const [categoryError, setCategoryError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [isAdmin, setIsAdmin] = useState(false)
+  const [draftSaved, setDraftSaved] = useState(
+    () => !editing && Boolean(localStorage.getItem(DRAFT_KEY))
+  )
   const [meme, setMeme] = useState(null)
+  const [categoryLoadKey, setCategoryLoadKey] = useState(0)
+  const [memeLoadKey, setMemeLoadKey] = useState(0)
 
   const categoryOptions = useMemo(
     () => categories.map(({ id: categoryId, name }) => ({ id: String(categoryId), name })),
     [categories]
   )
+  const previewMeme = useMemo(() => ({
+    ...form,
+    id: id || 'preview',
+    authorId: user.id,
+    author: user,
+    category: categories.find((category) => String(category.id) === form.categoryId),
+    likesCount: 0,
+    liked: false,
+  }), [form, user, categories, id])
 
   useEffect(() => {
     let active = true
@@ -56,49 +75,69 @@ export default function MemeFormPage() {
         }
       })
       .catch((requestError) => {
-        if (active) setError(getErrorMessage(requestError))
+        if (active) setCategoryError(getErrorMessage(requestError))
       })
-
-    if (editing) {
-      getMeme(id)
-        .then(({ meme: currentMeme }) => {
-          if (!active) return
-          const canEdit = Number(currentMeme.authorId) === Number(user.id) || user.role === 'admin'
-          if (!canEdit) {
-            setError('Редактировать этот мем может только его автор или администратор.')
-            setStatus('forbidden')
-            return
-          }
-          setMeme(currentMeme)
-          setIsAdmin(user.role === 'admin')
-          setForm({
-            title: currentMeme.title,
-            imageUrl: currentMeme.imageUrl,
-            description: currentMeme.description || '',
-            categoryId: String(currentMeme.categoryId),
-            status: currentMeme.status,
-          })
-          setStatus('ready')
-        })
-        .catch((requestError) => {
-          if (!active) return
-          setError(getErrorMessage(requestError))
-          setStatus('error')
-        })
-    }
-
     return () => {
       active = false
     }
-  }, [editing, id, user])
+  }, [editing, categoryLoadKey])
 
   useEffect(() => {
-    if (!editing) localStorage.setItem(DRAFT_KEY, JSON.stringify(form))
+    if (!editing) return undefined
+
+    let active = true
+    const controller = new AbortController()
+    getMeme(id, { signal: controller.signal })
+      .then(({ meme: currentMeme }) => {
+        if (!active) return
+        const canEdit = Number(currentMeme.authorId) === Number(user.id) || user.role === 'admin'
+        if (!canEdit) {
+          setError('Редактировать этот мем может только его автор или администратор.')
+          setStatus('forbidden')
+          return
+        }
+        setMeme(currentMeme)
+        setForm({
+          title: currentMeme.title,
+          imageUrl: currentMeme.imageUrl,
+          description: currentMeme.description || '',
+          categoryId: String(currentMeme.categoryId),
+          status: currentMeme.status,
+        })
+        setStatus('ready')
+      })
+      .catch((requestError) => {
+        if (!active || requestError.name === 'CanceledError') return
+        setError(getErrorMessage(requestError))
+        setStatus('error')
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [editing, id, user, memeLoadKey])
+
+  useEffect(() => {
+    if (editing) return
+    if (hasDraftContent(form)) {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(form))
+    } else {
+      localStorage.removeItem(DRAFT_KEY)
+    }
   }, [editing, form])
 
   function updateField(event) {
     const { name, value } = event.target
-    setForm((current) => ({ ...current, [name]: value }))
+    const nextForm = { ...form, [name]: value }
+    setForm(nextForm)
+    setDraftSaved(!editing && hasDraftContent(nextForm))
+    setError('')
+  }
+
+  function clearDraft() {
+    localStorage.removeItem(DRAFT_KEY)
+    setForm(EMPTY_FORM)
+    setDraftSaved(false)
   }
 
   async function handleSubmit(event) {
@@ -111,7 +150,7 @@ export default function MemeFormPage() {
       description: form.description.trim(),
       categoryId: Number(form.categoryId),
     }
-    if (editing && isAdmin) payload.status = form.status
+    if (editing && user.role === 'admin') payload.status = form.status
 
     try {
       if (editing) {
@@ -120,6 +159,7 @@ export default function MemeFormPage() {
       } else {
         const createdMeme = await createMeme(payload)
         localStorage.removeItem(DRAFT_KEY)
+        setDraftSaved(false)
         navigate(`/memes/${createdMeme.id}`, { replace: true, state: { notice: 'Мем опубликован.' } })
       }
     } catch (requestError) {
@@ -132,74 +172,133 @@ export default function MemeFormPage() {
   if (status === 'loading') return <Loader label="Загружаем мем для редактирования..." />
 
   return (
-    <main className="content-page">
-      <Link className="back-link" to={editing && meme ? `/memes/${meme.id}` : '/'}>← Назад</Link>
-      <section className="form-page">
-        <div className="form-page-heading">
-          <span className="eyebrow">{editing ? 'ОБНОВЛЕНИЕ ПУБЛИКАЦИИ' : 'НОВАЯ ПУБЛИКАЦИЯ'}</span>
-          <h1>{editing ? 'Редактировать мем' : 'Поделиться мемом'}</h1>
-          <p>{editing ? 'Измените данные публикации и сохраните.' : 'Заполните информацию, чтобы добавить мем в ленту.'}</p>
+    <main className="content-page form-content-page">
+      <Link className="back-link" to={editing && meme ? `/memes/${meme.id}` : '/'}>
+        ← Назад к ленте
+      </Link>
+      <div className="form-page-heading">
+        <div>
+          <span className="eyebrow">{editing ? 'РЕДАКТИРОВАНИЕ ПУБЛИКАЦИИ' : 'НОВАЯ ПУБЛИКАЦИЯ'}</span>
+          <h1>{editing ? 'Редактировать мем' : 'Создать новый мем'}</h1>
         </div>
-        <ErrorBanner message={error} />
-        {status !== 'forbidden' && status !== 'error' && (
-          <form className="meme-form meme-form-page" onSubmit={handleSubmit}>
-            <label>
-              Название
-              <input
-                name="title"
-                required
-                minLength={2}
-                maxLength={120}
-                value={form.title}
-                onChange={updateField}
-              />
-            </label>
-            <label>
-              Ссылка на изображение
-              <input
-                name="imageUrl"
-                type="url"
-                required
-                maxLength={500}
-                placeholder="https://example.com/meme.jpg"
-                value={form.imageUrl}
-                onChange={updateField}
-              />
-            </label>
-            <label>
-              Категория
-              <select name="categoryId" required value={form.categoryId} onChange={updateField}>
-                <option value="" disabled>Выберите категорию</option>
-                {categoryOptions.map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Описание
-              <textarea
-                name="description"
-                maxLength={500}
-                rows={4}
-                value={form.description}
-                onChange={updateField}
-              />
-            </label>
-            {editing && isAdmin && (
+        {!editing && draftSaved && (
+          <span className="draft-saved">
+            <img src="/figma/saved-dot.svg" alt="" width="6" height="6" />
+            Черновик сохранён
+          </span>
+        )}
+      </div>
+
+      <div className="form-layout">
+        <section className="form-page">
+          <ErrorBanner
+            message={categoryError}
+            onRetry={() => {
+              setCategoryError('')
+              setCategoryLoadKey((key) => key + 1)
+            }}
+          />
+          <ErrorBanner
+            message={error}
+            onRetry={status === 'error'
+              ? () => {
+                  setError('')
+                  setStatus('loading')
+                  setMemeLoadKey((key) => key + 1)
+                }
+              : undefined}
+          />
+          {status !== 'forbidden' && status !== 'error' && (
+            <form className="meme-form meme-form-page" onSubmit={handleSubmit}>
               <label>
-                Статус публикации
-                <select name="status" value={form.status} onChange={updateField}>
-                  <option value="published">Опубликован</option>
-                  <option value="hidden">Скрыт</option>
+                Название мема *
+                <input
+                  autoComplete="off"
+                  name="title"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  placeholder="Например: Когда код заработал с первого раза"
+                  value={form.title}
+                  onChange={updateField}
+                />
+              </label>
+              <label>
+                Ссылка на изображение (URL) *
+                <input
+                  autoComplete="url"
+                  name="imageUrl"
+                  type="url"
+                  required
+                  maxLength={500}
+                  placeholder="https://images.unsplash.com/..."
+                  value={form.imageUrl}
+                  onChange={updateField}
+                />
+                <small>Поддерживаются прямые ссылки на PNG, JPG, GIF и WebP</small>
+              </label>
+              <label>
+                Категория *
+                <select
+                  name="categoryId"
+                  required
+                  value={form.categoryId}
+                  onChange={updateField}
+                >
+                  <option value="" disabled>Выберите категорию</option>
+                  {categoryOptions.map((category) => (
+                    <option key={category.id} value={category.id}>{category.name}</option>
+                  ))}
                 </select>
               </label>
-            )}
-            <button className="button button-primary" disabled={busy || categories.length === 0} type="submit">
-              {busy ? 'Сохраняем...' : editing ? 'Сохранить изменения' : 'Опубликовать мем'}
-            </button>
-          </form>
-        )}
-      </section>
+              <label>
+                Описание
+                <textarea
+                  name="description"
+                  maxLength={500}
+                  rows={4}
+                  value={form.description}
+                  onChange={updateField}
+                />
+                <span className="character-count">{form.description.length} / 500</span>
+              </label>
+              {editing && user.role === 'admin' && (
+                <label>
+                  Статус публикации
+                  <select name="status" value={form.status} onChange={updateField}>
+                    <option value="published">Опубликован</option>
+                    <option value="hidden">Скрыт</option>
+                  </select>
+                </label>
+              )}
+              <div className="form-actions">
+                <button
+                  className="button button-primary"
+                  disabled={busy || categories.length === 0}
+                  type="submit"
+                >
+                  {busy ? 'Сохраняем...' : editing ? 'Сохранить изменения' : 'Опубликовать мем'}
+                </button>
+                {!editing && (
+                  <button className="button button-quiet" onClick={clearDraft} type="button">
+                    <img src="/figma/clear-draft.svg" alt="" width="17" height="17" />
+                    Очистить черновик
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+        </section>
+
+        <aside className="form-preview">
+          <span className="eyebrow">ПРЕДПРОСМОТР КАРТОЧКИ</span>
+          <MemeCard meme={previewMeme} preview />
+          <div className="publish-tip">
+            <strong>Совет перед публикацией</strong>
+            <p>Проверьте, что картинка открывается по ссылке. Черновик сохраняется автоматически — вы не потеряете текст при обновлении страницы.</p>
+          </div>
+        </aside>
+      </div>
     </main>
   )
 }

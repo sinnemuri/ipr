@@ -1,0 +1,93 @@
+name: MemeHub deploy after CI
+
+on:
+  workflow_run:
+    workflows: ["MemeHub CI"]
+    types: [completed]
+    branches:
+      - ipr22
+      - kr22
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memehub-deploy-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Deploy matching branch and smoke-test both services
+        env:
+          DEPLOY_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RENDER_DEPLOY_HOOK_IPR22: ${{ secrets.RENDER_DEPLOY_HOOK_IPR22 }}
+          RENDER_DEPLOY_HOOK_KR22: ${{ secrets.RENDER_DEPLOY_HOOK_KR22 }}
+          NETLIFY_DEPLOY_HOOK_IPR22: ${{ secrets.NETLIFY_DEPLOY_HOOK_IPR22 }}
+          NETLIFY_DEPLOY_HOOK_KR22: ${{ secrets.NETLIFY_DEPLOY_HOOK_KR22 }}
+          BACKEND_READY_URL_IPR22: ${{ vars.BACKEND_READY_URL_IPR22 }}
+          BACKEND_READY_URL_KR22: ${{ vars.BACKEND_READY_URL_KR22 }}
+          FRONTEND_URL_IPR22: ${{ vars.FRONTEND_URL_IPR22 }}
+          FRONTEND_URL_KR22: ${{ vars.FRONTEND_URL_KR22 }}
+        run: |
+          set -euo pipefail
+
+          case "$DEPLOY_BRANCH" in
+            ipr22)
+              render_hook="$RENDER_DEPLOY_HOOK_IPR22"
+              netlify_hook="$NETLIFY_DEPLOY_HOOK_IPR22"
+              backend_url="$BACKEND_READY_URL_IPR22"
+              frontend_url="$FRONTEND_URL_IPR22"
+              ;;
+            kr22)
+              render_hook="$RENDER_DEPLOY_HOOK_KR22"
+              netlify_hook="$NETLIFY_DEPLOY_HOOK_KR22"
+              backend_url="$BACKEND_READY_URL_KR22"
+              frontend_url="$FRONTEND_URL_KR22"
+              ;;
+            *)
+              echo "::error::Unsupported deploy branch: $DEPLOY_BRANCH"
+              exit 1
+              ;;
+          esac
+
+          if [ -z "$render_hook" ] || [ -z "$netlify_hook" ] \
+            || [ -z "$backend_url" ] || [ -z "$frontend_url" ]; then
+            echo "::error::Configure Render/Netlify deploy hook secrets and smoke-test URL variables for $DEPLOY_BRANCH."
+            exit 1
+          fi
+
+          curl --fail --silent --show-error --max-time 30 --request POST "$render_hook" --output /dev/null
+          curl --fail --silent --show-error --max-time 30 --request POST "$netlify_hook" --output /dev/null
+
+          wait_for_service() {
+            local name="$1"
+            local url="$2"
+            local expect_ready_json="$3"
+            local response_file
+            response_file="$(mktemp)"
+            local attempt
+            for attempt in $(seq 1 36); do
+              local http_code
+              http_code="$(curl --silent --show-error --location --max-time 15 \
+                --output "$response_file" --write-out '%{http_code}' "$url" || true)"
+              if [[ "$http_code" =~ ^2[0-9][0-9]$ ]]; then
+                if [ "$expect_ready_json" != "true" ] \
+                  || node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.exit(JSON.parse(s).status==="ready"?0:1)}catch{process.exit(1)}})' < "$response_file"; then
+                  rm -f "$response_file"
+                  echo "$name is ready (HTTP $http_code)"
+                  return 0
+                fi
+              fi
+              sleep 10
+            done
+            rm -f "$response_file"
+            echo "::error::$name did not become ready after deployment."
+            return 1
+          }
+
+          wait_for_service "Backend" "$backend_url" "true"
+          wait_for_service "Frontend" "$frontend_url" "false"

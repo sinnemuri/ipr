@@ -9,6 +9,15 @@
  *       200:
  *         description: OK
  *
+ * /ready:
+ *   get:
+ *     tags: [Health]
+ *     security: []
+ *     summary: Проверка готовности сервиса и PostgreSQL
+ *     responses:
+ *       200: { description: API и база готовы }
+ *       503: { description: База недоступна }
+ *
  * /auth/register:
  *   post:
  *     tags: [Auth]
@@ -89,7 +98,8 @@
  *             properties:
  *               email: { type: string }
  *     responses:
- *       200: { description: Универсальный ответ (в dev возвращается resetToken) }
+ *       200: { description: Универсальный ответ (resetToken возвращается только в dev без SMTP) }
+ *       503: { description: SMTP не настроен в production }
  *
  * /auth/reset-password:
  *   post:
@@ -186,6 +196,28 @@
  *     responses:
  *       200: { description: OK }
  *
+ * /users/{id}/status:
+ *   patch:
+ *     tags: [Users]
+ *     summary: Приостановить или восстановить пользователя (admin)
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [isActive]
+ *             properties:
+ *               isActive: { type: boolean }
+ *               suspensionReason: { type: string, maxLength: 500 }
+ *     responses:
+ *       200: { description: Статус обновлён }
+ *       409: { description: Нельзя приостановить последнего активного администратора }
+ *
  * /categories:
  *   get:
  *     tags: [Categories]
@@ -271,6 +303,27 @@
  *     responses:
  *       201: { description: Создан }
  *
+ * /memes/moderation:
+ *   get:
+ *     tags: [Memes]
+ *     summary: Список всех мемов для модерации (moderator+)
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, minimum: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 50 }
+ *       - in: query
+ *         name: status
+ *         schema: { type: string, enum: [published, hidden] }
+ *       - in: query
+ *         name: search
+ *         schema: { type: string, maxLength: 80 }
+ *     responses:
+ *       200: { description: Страница публикаций, включая скрытые }
+ *       403: { description: Недостаточно прав }
+ *
  * /memes/{id}:
  *   get:
  *     tags: [Memes]
@@ -285,7 +338,7 @@
  *       200: { description: OK }
  *   patch:
  *     tags: [Memes]
- *     summary: Обновить мем (автор или moderator+)
+ *     summary: Автор/администратор меняет поля мема; moderator+ может менять только статус
  *     parameters:
  *       - in: path
  *         name: id
@@ -326,5 +379,70 @@
  *         schema: { type: integer }
  *     responses:
  *       200: { description: Лайк снят }
+ *
+ * /memes/{id}/reports:
+ *   post:
+ *     tags: [Reports]
+ *     summary: Пожаловаться на опубликованный мем (authenticated)
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [reason]
+ *             properties:
+ *               reason: { type: string, enum: [spam, abuse, copyright, other] }
+ *               details: { type: string, maxLength: 500 }
+ *     responses:
+ *       201: { description: Жалоба отправлена }
+ *       400: { description: Нельзя пожаловаться на собственный мем }
+ *       409: { description: Жалоба уже отправлена }
+ *
+ * /reports:
+ *   get:
+ *     tags: [Reports]
+ *     summary: Очередь жалоб (moderator+)
+ *     parameters:
+ *       - in: query
+ *         name: status
+ *         schema: { type: string, enum: [all, open, dismissed, actioned] }
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, minimum: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, minimum: 1, maximum: 50 }
+ *     responses:
+ *       200: { description: Страница жалоб }
+ *       403: { description: Недостаточно прав }
+ *
+ * /reports/{id}:
+ *   patch:
+ *     tags: [Reports]
+ *     summary: Обработать жалобу (moderator+); решение actioned атомарно скрывает мем
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: integer }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [status]
+ *             properties:
+ *               status: { type: string, enum: [dismissed, actioned] }
+ *               resolutionNote: { type: string, maxLength: 500 }
+ *     responses:
+ *       200: { description: Жалоба обработана }
+ *       409: { description: Жалоба уже обработана }
  */
 module.exports = {};

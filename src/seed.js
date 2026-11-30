@@ -6,6 +6,13 @@ const { User, Category, Meme } = require('./models');
 const { logger } = require('./utils/logger');
 
 async function seed() {
+  if (env.isProd) {
+    throw new Error('Demo seed запрещён в production. Создайте первую учётную запись отдельной защищённой процедурой.');
+  }
+  if (!env.adminEmail || !env.adminPassword) {
+    throw new Error('Для seed задайте ADMIN_EMAIL и уникальный ADMIN_PASSWORD в .env.');
+  }
+
   await connectDb();
 
   const passwordHash = await bcrypt.hash(env.adminPassword, 12);
@@ -19,31 +26,32 @@ async function seed() {
       role: 'admin',
     },
   });
-  await admin.update({ passwordHash, failedLoginAttempts: 0, lockUntil: null });
 
-  const moderatorHash = await bcrypt.hash('Moder#1234', 12);
-  const [moderator] = await User.findOrCreate({
-    where: { email: 'moderator@memes.local' },
-    defaults: {
-      email: 'moderator@memes.local',
-      username: 'moderator',
-      passwordHash: moderatorHash,
-      role: 'moderator',
-    },
-  });
-  await moderator.update({ passwordHash: moderatorHash, failedLoginAttempts: 0, lockUntil: null });
+  async function createOptionalAccount(email, password, username, role) {
+    if (Boolean(email) !== Boolean(password)) {
+      throw new Error(`Для seed роли ${role} нужно задать и email, и пароль.`);
+    }
+    if (!email) return null;
+    const hash = await bcrypt.hash(password, 12);
+    const [account] = await User.findOrCreate({
+      where: { email: email.toLowerCase() },
+      defaults: { email: email.toLowerCase(), username, passwordHash: hash, role },
+    });
+    return account;
+  }
 
-  const userHash = await bcrypt.hash('User#1234', 12);
-  const [user] = await User.findOrCreate({
-    where: { email: 'user@memes.local' },
-    defaults: {
-      email: 'user@memes.local',
-      username: 'memeuser',
-      passwordHash: userHash,
-      role: 'user',
-    },
-  });
-  await user.update({ passwordHash: userHash, failedLoginAttempts: 0, lockUntil: null });
+  const moderator = await createOptionalAccount(
+    env.moderatorEmail,
+    env.moderatorPassword,
+    'moderator',
+    'moderator'
+  );
+  const user = await createOptionalAccount(
+    env.demoUserEmail,
+    env.demoUserPassword,
+    'memeuser',
+    'user'
+  );
 
   const cats = [
     { name: 'Коты', slug: 'cats', description: 'Кошачьи мемы' },
@@ -57,21 +65,23 @@ async function seed() {
     createdCats.push(row);
   }
 
-  await Meme.findOrCreate({
-    where: { title: 'Когда дедлайн уже завтра' },
-    defaults: {
-      title: 'Когда дедлайн уже завтра',
-      imageUrl: 'https://placehold.co/600x400/png?text=Deadline',
-      description: 'Классика студенческой жизни',
-      categoryId: createdCats[2].id,
-      authorId: user.id,
-    },
-  });
+  if (user) {
+    await Meme.findOrCreate({
+      where: { title: 'Когда дедлайн уже завтра' },
+      defaults: {
+        title: 'Когда дедлайн уже завтра',
+        imageUrl: 'https://placehold.co/600x400/png?text=Deadline',
+        description: 'Классика студенческой жизни',
+        categoryId: createdCats[2].id,
+        authorId: user.id,
+      },
+    });
+  }
 
   logger.info('Seed выполнен', {
     admin: admin.email,
-    moderator: moderator.email,
-    user: user.email,
+    moderator: moderator?.email,
+    user: user?.email,
   });
   process.exit(0);
 }

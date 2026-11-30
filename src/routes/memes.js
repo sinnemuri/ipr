@@ -1,5 +1,6 @@
 const express = require('express');
 const memeController = require('../controllers/memeController');
+const reportController = require('../controllers/reportController');
 const { authenticate, optionalAuth } = require('../middleware/auth');
 const { roleGuard } = require('../middleware/roleGuard');
 const { validate } = require('../middleware/validate');
@@ -9,12 +10,29 @@ const {
   memeUpdateSchema,
   idParamSchema,
   paginationSchema,
+  moderationListQuerySchema,
+  reportCreateSchema,
 } = require('../validators/schemas');
 
 const router = express.Router();
 
-router.get('/', validate(paginationSchema, 'query'), memeController.list);
+router.get('/', optionalAuth, validate(paginationSchema, 'query'), memeController.list);
 router.get('/stats', memeController.getStats);
+router.get(
+  '/moderation',
+  authenticate,
+  roleGuard('moderator'),
+  validate(moderationListQuerySchema, 'query'),
+  memeController.listForModeration
+);
+router.post(
+  '/:id/reports',
+  authenticate,
+  perUserLimiter,
+  validate(idParamSchema, 'params'),
+  validate(reportCreateSchema),
+  reportController.create
+);
 router.get(
   '/:id',
   optionalAuth,

@@ -21,7 +21,7 @@ services:
     build: .
     env_file: .env
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
       DATABASE_URL: postgres://meme:meme@postgres:5432/meme_platform
     depends_on:
       postgres:
@@ -33,7 +33,7 @@ services:
     build: .
     env_file: .env
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
       PORT: 3000
       DATABASE_URL: postgres://meme:meme@postgres:5432/meme_platform
     depends_on:

@@ -79,7 +79,11 @@ function errorHandler(err, req, res, _next) {
 
   const status = err.status || 500;
   if (status >= 500) notifyCriticalError(req, status);
-  const payload = { error: env.isProd ? 'Внутренняя ошибка сервера' : err.message };
+  const payload = {
+    error: env.isProd
+      ? err.publicMessage || 'Внутренняя ошибка сервера'
+      : err.message,
+  };
 
   if (!env.isProd && err.stack) {
     payload.stack = err.stack;

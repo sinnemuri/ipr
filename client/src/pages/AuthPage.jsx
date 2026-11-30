@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { register } from '../api/authService.js'
 import useAuth from '../hooks/useAuth.js'
 
 function getErrorMessage(error) {
@@ -11,15 +10,16 @@ function getErrorMessage(error) {
 
 export default function AuthPage({ mode }) {
   const isRegister = mode === 'register'
-  const { user, signIn, loading } = useAuth()
+  const { user, login, register, loading } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [form, setForm] = useState({ email: '', username: '', password: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
 
-  if (loading) return <p className="empty-state">Проверяем авторизацию...</p>
-  if (user) return <Navigate to="/" replace />
+  if (loading) return <p className="auth-loading">Проверяем авторизацию...</p>
+  if (user) return <Navigate to="/profile" replace />
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -32,8 +32,9 @@ export default function AuthPage({ mode }) {
         return
       }
 
-      await signIn({ email: form.email, password: form.password })
-      navigate(location.state?.from?.pathname || '/', { replace: true })
+      await login({ email: form.email, password: form.password })
+      const returnPath = location.state?.from?.pathname || '/'
+      navigate(returnPath, { replace: true })
     } catch (requestError) {
       setError(getErrorMessage(requestError))
     } finally {
@@ -42,65 +43,116 @@ export default function AuthPage({ mode }) {
   }
 
   return (
-    <main className="content-page auth-page">
-      <section className="account-panel auth-panel">
-        <div>
-          <span className="eyebrow">{isRegister ? 'СОЗДАТЬ АККАУНТ' : 'СНОВА РАДЫ ВИДЕТЬ'}</span>
-          <h1>{isRegister ? 'Присоединяйся к MemeHub' : 'Войти в MemeHub'}</h1>
-          <p>{isRegister ? 'Создай аккаунт, чтобы публиковать мемы и ставить лайки.' : 'Войди, чтобы публиковать мемы и ставить лайки.'}</p>
-        </div>
-        <form className="auth-form auth-form-page" onSubmit={handleSubmit}>
-          <label>
-            Email
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              value={form.email}
-              onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
-            />
-          </label>
-          {isRegister && (
+    <main className="auth-page content-page">
+      <div className="auth-panel-wrap">
+        <section className="auth-panel">
+          <div className="auth-tabs" role="tablist" aria-label="Вход или регистрация">
+            <Link
+              className={`auth-tab${!isRegister ? ' is-active' : ''}`}
+              to="/login"
+              role="tab"
+              aria-selected={!isRegister}
+            >
+              Вход
+            </Link>
+            <Link
+              className={`auth-tab${isRegister ? ' is-active' : ''}`}
+              to="/register"
+              role="tab"
+              aria-selected={isRegister}
+            >
+              Регистрация
+            </Link>
+          </div>
+
+          <div className="auth-welcome">
+            <h1>{isRegister ? 'Присоединяйтесь к MemeHub' : 'С возвращением в MemeHub'}</h1>
+            <p>
+              {isRegister
+                ? 'Создайте аккаунт, чтобы делиться мемами и поддерживать авторов.'
+                : 'Войдите, чтобы публиковать мемы и поддерживать тех, кто вас смешит.'}
+            </p>
+          </div>
+
+          <form className="auth-form" onSubmit={handleSubmit}>
+            {isRegister && (
+              <label>
+                Имя пользователя
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={50}
+                  pattern="[A-Za-z0-9]+"
+                  autoComplete="username"
+                  placeholder="Например, alexdev"
+                  value={form.username}
+                  onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))}
+                />
+              </label>
+            )}
             <label>
-              Имя пользователя
+              Email
               <input
-                type="text"
+                type="email"
                 required
-                minLength={3}
-                maxLength={50}
-                pattern="[A-Za-z0-9]+"
-                autoComplete="username"
-                value={form.username}
-                onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))}
+                autoComplete="email"
+                placeholder="name@example.com"
+                value={form.email}
+                onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
               />
             </label>
-          )}
-          <label>
-            Пароль
-            <input
-              type="password"
-              required
-              minLength={isRegister ? 8 : undefined}
-              maxLength={72}
-              autoComplete={isRegister ? 'new-password' : 'current-password'}
-              value={form.password}
-              onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
-            />
-            {isRegister && <small>Не менее 8 символов, с цифрой и специальным символом.</small>}
-          </label>
-          {error && <p className="error-banner" role="alert">{error}</p>}
-          {location.state?.notice && <p className="notice" role="status">{location.state.notice}</p>}
-          <button className="button button-primary" disabled={busy} type="submit">
-            {busy ? 'Подождите...' : isRegister ? 'Создать аккаунт' : 'Войти'}
-          </button>
-          <p className="auth-switch">
-            {isRegister ? 'Уже есть аккаунт?' : 'Ещё нет аккаунта?'}{' '}
-            <Link to={isRegister ? '/login' : '/register'}>
-              {isRegister ? 'Войти' : 'Зарегистрироваться'}
-            </Link>
-          </p>
-        </form>
-      </section>
+            <label>
+              Пароль
+              <span className="password-field">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={isRegister ? 8 : undefined}
+                  maxLength={72}
+                  autoComplete={isRegister ? 'new-password' : 'current-password'}
+                  placeholder="Введите пароль"
+                  value={form.password}
+                  onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
+                />
+                <button
+                  className="password-toggle"
+                  type="button"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+                >
+                  <img src="/figma/eye.svg" alt="" width="20" height="20" />
+                </button>
+              </span>
+            </label>
+            {!isRegister && (
+              <Link className="forgot-password-link" to="/forgot-password">
+                Забыли пароль?
+              </Link>
+            )}
+            {error && <ErrorMessage message={error} />}
+            {location.state?.notice && <p className="notice" role="status">{location.state.notice}</p>}
+            <button className="button button-primary auth-submit" disabled={busy} type="submit">
+              {busy ? 'Подождите...' : isRegister ? 'Создать аккаунт' : 'Войти в аккаунт'}
+            </button>
+            <p className="auth-switch">
+              {isRegister ? 'Уже есть аккаунт?' : 'Нет аккаунта?'}{' '}
+              <Link to={isRegister ? '/login' : '/register'}>
+                {isRegister ? 'Войти' : 'Зарегистрироваться'}
+              </Link>
+            </p>
+          </form>
+        </section>
+
+        <aside className="password-requirements">
+          <strong>ДЛЯ РЕГИСТРАЦИИ</strong>
+          <p>Пароль от 8 символов, цифра и спецсимвол</p>
+        </aside>
+      </div>
     </main>
   )
+}
+
+function ErrorMessage({ message }) {
+  return <p className="error-banner" role="alert">{message}</p>
 }

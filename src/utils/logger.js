@@ -105,4 +105,18 @@ function logAdminAction(event, details = {}) {
   });
 }
 
-module.exports = { logger, securityLogger, logSuspicious, logAdminAction };
+function logModerationAction(event, details = {}) {
+  securityLogger.info(event, {
+    event,
+    ...details,
+    at: new Date().toISOString(),
+  });
+}
+
+module.exports = {
+  logger,
+  securityLogger,
+  logSuspicious,
+  logAdminAction,
+  logModerationAction,
+};

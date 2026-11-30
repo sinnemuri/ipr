@@ -7,6 +7,7 @@ const { perUserLimiter } = require('../middleware/rateLimiters');
 const {
   updateUserSchema,
   updateRoleSchema,
+  updateUserStatusSchema,
   userListQuerySchema,
   idParamSchema,
 } = require('../validators/schemas');
@@ -29,6 +30,13 @@ router.patch(
   validate(idParamSchema, 'params'),
   validate(updateRoleSchema),
   userController.updateRole
+);
+router.patch(
+  '/:id/status',
+  roleGuard('admin'),
+  validate(idParamSchema, 'params'),
+  validate(updateUserStatusSchema),
+  userController.updateStatus
 );
 router.delete(
   '/:id',

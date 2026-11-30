@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import './App.css'
+import Footer from './components/Footer.jsx'
 import Header from './components/Header.jsx'
 import Loader from './components/Loader.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
@@ -10,6 +11,10 @@ const HomePage = lazy(() => import('./pages/HomePage.jsx'))
 const MemeDetailsPage = lazy(() => import('./pages/MemeDetailsPage.jsx'))
 const MemeFormPage = lazy(() => import('./pages/MemeFormPage.jsx'))
 const AuthPage = lazy(() => import('./pages/AuthPage.jsx'))
+const ProfilePage = lazy(() => import('./pages/ProfilePage.jsx'))
+const ModerationPage = lazy(() => import('./pages/ModerationPage.jsx'))
+const AdminPage = lazy(() => import('./pages/AdminPage.jsx'))
+const PasswordResetPage = lazy(() => import('./pages/PasswordResetPage.jsx'))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage.jsx'))
 
 function App() {
@@ -35,17 +40,22 @@ function App() {
           <Route path="/memes/:id" element={<MemeDetailsPage />} />
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
+          <Route path="/forgot-password" element={<PasswordResetPage mode="request" />} />
+          <Route path="/reset-password" element={<PasswordResetPage mode="reset" />} />
+          <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
+          <Route
+            path="/moderation"
+            element={<ProtectedRoute minimumRole="moderator"><ModerationPage /></ProtectedRoute>}
+          />
+          <Route
+            path="/admin"
+            element={<ProtectedRoute minimumRole="admin"><AdminPage /></ProtectedRoute>}
+          />
           <Route path="/auth" element={<Navigate to="/login" replace />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
-      <footer className="site-footer">
-        <a className="brand" href="/" aria-label="MemeHub">
-          <span className="brand-mark">M</span>
-          <span>MemeHub</span>
-        </a>
-        <span>Делись смешным. Береги хорошее настроение.</span>
-      </footer>
+      <Footer />
     </div>
   )
 }

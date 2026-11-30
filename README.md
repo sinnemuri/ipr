@@ -13,7 +13,7 @@ Postman-коллекция: [postman/Meme-Exchange-API.postman_collection.json](
 cp .env.example .env
 ```
 
-Замени демонстрационные `JWT_ACCESS_SECRET` и `JWT_REFRESH_SECRET` в `.env` на случайные секреты. Затем собери и запусти PostgreSQL, seed и API одной командой:
+Задай в `.env` уникальные `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` и `ADMIN_EMAIL`/`ADMIN_PASSWORD` для локального seed. Затем собери и запусти PostgreSQL, seed и API одной командой:
 
 ```bash
 docker compose up --build
@@ -23,24 +23,17 @@ docker compose up --build
 
 - API: http://localhost:3000
 - Swagger: http://localhost:3000/api-docs
-- Проверка: http://localhost:3000/health
+- Liveness: http://localhost:3000/health
+- Readiness (включая PostgreSQL): http://localhost:3000/ready
 - PostgreSQL из локальных приложений: `localhost:5433` (в контейнерах API использует внутренний адрес `postgres:5432`)
 
-Seed запускается автоматически после готовности PostgreSQL. Для фонового запуска используй `docker compose up --build -d`; логи API смотри командой `docker compose logs -f api`.
+Seed запускается автоматически после готовности PostgreSQL только в локальном Compose-профиле. Перед запуском заполни локальные `ADMIN_EMAIL` и `ADMIN_PASSWORD` в `.env`; учётные данные demo-модератора и пользователя задаются отдельно через `MODERATOR_*` и `DEMO_USER_*`. Seed запрещён в production и не меняет пароли уже существующих пользователей. Для фонового запуска используй `docker compose up --build -d`; логи API смотри командой `docker compose logs -f api`.
 
 Остановка: `Ctrl+C` для foreground-запуска или `docker compose down` для фонового. Данные PostgreSQL сохраняются в Docker volume; `docker compose down -v` удалит базу.
 
 Для запуска без Docker можно использовать локальный PostgreSQL, затем `npm install`, `npm run seed` и `npm run dev`.
 
-Тестовые учётки после запуска Compose (или `npm run seed` при локальном запуске):
-
-| Роль | Email | Пароль |
-|------|--------|--------|
-| admin | admin@memes.local | Admin#1234 |
-| moderator | moderator@memes.local | Moder#1234 |
-| user | user@memes.local | User#1234 |
-
-В `.env` значения с символом `#` (пароли) нужно брать в кавычки, иначе dotenv обрежет строку как комментарий.
+Учетные данные локальных demo-аккаунтов задаются владельцем проекта в `.env`; не используйте production-пароли и не публикуйте их. В `.env` значения с символом `#` нужно брать в кавычки, иначе dotenv обрежет строку как комментарий.
 
 Без Docker можно указать `DATABASE_URL` облачной БД (Neon).
 
@@ -69,12 +62,12 @@ npm --prefix client install axios tailwindcss @tailwindcss/vite
 
 Клиент организован по модулям:
 
-- `client/src/pages/` — лента, детали мема, авторизация, форма создания/редактирования и 404.
+- `client/src/pages/` — лента, детали мема, авторизация, форма создания/редактирования, профиль, модерация, панель администратора и 404.
 - `client/src/components/` — общая навигация, карточки мемов и состояния загрузки/ошибок.
 - `client/src/api/` — Axios-инстанс и сервисы авторизации, мемов и категорий.
 - `client/src/context/` и `client/src/hooks/` — состояние авторизации и переиспользуемые React-хуки.
 
-Маршруты: `/` и `/memes` — лента; `/memes/:id` — детали; `/memes/new` — создание; `/memes/:id/edit` — редактирование; `/login` и `/register` — авторизация. Неизвестные маршруты показывают страницу 404. Создание требует входа, редактирование доступно автору или администратору, удаление — администратору; сервер повторно проверяет эти права.
+Маршруты: `/` и `/memes` — лента; `/memes/:id` — детали, похожие мемы и жалоба на публикацию; `/memes/new` — создание; `/memes/:id/edit` — редактирование; `/login` и `/register` — авторизация; `/forgot-password` и `/reset-password` — восстановление доступа; `/profile` — профиль, опубликованные мемы и статистика; `/moderation` — публикации, категории и очередь жалоб; `/admin` — управление пользователями, ролями и блокировками. Неизвестные маршруты показывают страницу 404. Сервер повторно проверяет права для каждой операции.
 
 Реализованные оптимизации: ленивые route chunks через `React.lazy`/`Suspense`, debounce поиска 450 мс, lazy loading изображений карточек, `React.memo` для карточки и `useMemo` для производных данных/проверки прав. Форма создания сохраняет черновик в `localStorage` и удаляет его после успешного создания. Проверить разделение чанков можно по выводу `npm run build --prefix client`.
 
@@ -101,15 +94,23 @@ npm run dev --prefix client
 
 ```bash
 npm run lint --prefix client
+npm test --prefix client
 npm run build --prefix client
 npm test
+npm run test:integration
 ```
 
-Workflow `.github/workflows/deploy.yml` запускается при push в `ipr22` и `kr22`: устанавливает backend/frontend, проверяет синтаксис сервера, запускает backend-тесты, проверяет lint и production-сборку клиента, затем отправляет результат в Telegram. Для уведомлений добавьте GitHub Actions secrets `TELEGRAM_TO` (chat ID) и `TELEGRAM_TOKEN` (токен бота). Render и Netlify должны быть подключены к GitHub и настроены на автоматический deploy; если нужно опубликовать именно версию КР № 2, выберите `kr22` в настройках branch/deploy branch обоих сервисов (сейчас деплой может быть привязан к `ipr22`). Сам workflow выполняет CI, а деплой запускают интеграции хостингов.
+`npm run test:integration` использует только отдельную тестовую базу, указанную в `TEST_DATABASE_URL`, и очищает её схему. Не указывай там production `DATABASE_URL`. GitHub Actions поднимает временный PostgreSQL и выполняет backend integration tests.
 
-Workflow `.github/workflows/uptime-telegram.yml` проверяет backend и (если настроен `FRONTEND_URL`) frontend каждые 5 минут и отправляет Telegram-сообщение при переходе сервиса в состояние недоступности и при восстановлении. В GitHub Actions repository variables задайте `BACKEND_HEALTH_URL` (полный HTTPS URL Render `/health`) и `FRONTEND_URL` (публичный URL Netlify, отвечающий без авторизации HTTP 2xx). Workflow использует secrets `TELEGRAM_TO` и `TELEGRAM_TOKEN`, а текущее состояние хранит в GitHub Actions cache. Для расписания `ipr22` должна быть default branch.
+Workflow `.github/workflows/deploy.yml` запускает проверки на `ipr22` и `kr22`, включая PostgreSQL integration tests, frontend component tests, lint и сборку. После успешного CI workflow `.github/workflows/deploy-after-ci.yml` вызывает deploy hooks нужной ветки и ждёт успешных ответов readiness/frontend. Перед этим отключи независимый auto-deploy в Render/Netlify и добавь GitHub secrets `RENDER_DEPLOY_HOOK_IPR22`, `RENDER_DEPLOY_HOOK_KR22`, `NETLIFY_DEPLOY_HOOK_IPR22`, `NETLIFY_DEPLOY_HOOK_KR22`; соответствующие hooks должны быть настроены на свою ветку. В repository variables задай `BACKEND_READY_URL_IPR22`, `BACKEND_READY_URL_KR22`, `FRONTEND_URL_IPR22`, `FRONTEND_URL_KR22`. Для Telegram уведомлений CI по-прежнему нужны secrets `TELEGRAM_TO` и `TELEGRAM_TOKEN`. Если hooks или URLs не настроены, post-CI deploy workflow завершится с явной ошибкой, а не будет делать незаметный skip.
 
-В Render задайте `NODE_ENV=production`, `DATABASE_URL` от Neon, JWT-секреты, `CLIENT_URL` (полный Netlify origin; несколько значений можно разделить запятыми), `SENTRY_DSN`, `LOGTAIL_TOKEN`, `LOGTAIL_INGESTING_HOST`, `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID`. Последние две переменные нужны, чтобы Telegram получал уведомление при HTTP 5xx; токен бота задавайте только в Render Environment, не в коде и не в GitHub variables. Уведомления дедуплицируются по маршруту и статусу на пять минут.
+`/health` проверяет, что процесс запущен; `/ready` дополнительно проверяет подключение PostgreSQL и возвращает 503, если база недоступна. Для UptimeRobot, workflow uptime и health check Render используй именно `/ready`. Workflow `.github/workflows/uptime-telegram.yml` проверяет backend и frontend каждые 5 минут и уведомляет о смене состояния; требуются variables `BACKEND_HEALTH_URL` и `FRONTEND_URL`, а также Telegram secrets.
+
+В Render задайте `NODE_ENV=production`, `DATABASE_URL` от Neon, JWT-секреты, `CLIENT_URL` (полный frontend origin), `SENTRY_DSN`, `LOGTAIL_TOKEN`, `LOGTAIL_INGESTING_HOST`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` и SMTP настройки (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`). Если `DATABASE_URL` использует Neon pooler (hostname содержит `-pooler`), также задайте `MIGRATION_DATABASE_URL` прямым, непулируемым URL из Neon. API использует `DATABASE_URL`, а миграции — прямой адрес; production startup отклонит pooled URL для миграций. Восстановление пароля в production возвращает 503, пока SMTP не настроен. Секреты хранить только в Environment/Secrets, не в коде и не в GitHub variables.
+
+Для production сначала выполни `npm run db:migrate`; приложение также запускает неприменённые миграции перед тем, как начать принимать запросы. Команда и сервер используют `MIGRATION_DATABASE_URL`, если он задан, иначе `DATABASE_URL`. Для существующей базы начальная миграция проверяет основные таблицы и принимает уже созданную схему; неполную схему она отклоняет, чтобы не выполнять опасное автосоздание поверх неё. Для первой учётной записи администратора задай секреты `BOOTSTRAP_ADMIN_EMAIL` и `BOOTSTRAP_ADMIN_PASSWORD` в защищённом окружении и один раз запусти `npm run bootstrap:admin`. Пароль должен содержать не менее 12 символов, цифру и спецсимвол; команда откажется создавать второго администратора. `npm run seed` предназначен только для разработки и завершится ошибкой при `NODE_ENV=production`.
+
+Восстановление пароля использует одноразовый токен с TTL один час. SMTP-письмо содержит URL клиента из `CLIENT_URL`; при SMTP-ошибке токен аннулируется. В dev без SMTP API возвращает токен, чтобы проверить поток локально. Для production SMTP обязателен для endpoint восстановления.
 
 Для Sentry backend DSN задаётся в Render как `SENTRY_DSN`. Для frontend создайте проект React в Sentry и задайте его DSN в Netlify как `VITE_SENTRY_DSN`. В настройках сборки Netlify дополнительно задайте `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` и `SENTRY_PROJECT`: Vite плагин загрузит source maps в Sentry и удалит карты из собранного `dist`. Не добавляйте `SENTRY_AUTH_TOKEN` к переменным с префиксом `VITE_`. React Error Boundary показывает безопасную страницу ошибки и отправляет исключение в Sentry. Если параметры загрузки карт не заданы, production source maps не генерируются.
 
@@ -121,7 +122,8 @@ Sentry backend инициализируется до загрузки модул
 
 - Frontend (Netlify): https://memehubci.netlify.app
 - Backend (Render): https://memehub-api.onrender.com
-- Health: https://memehub-api.onrender.com/health
+- Liveness: https://memehub-api.onrender.com/health
+- Readiness: https://memehub-api.onrender.com/ready
 - Metrics: https://memehub-api.onrender.com/metrics
 - Публичная status page UptimeRobot: https://stats.uptimerobot.com/xyxPttnCmP/804577303
 - Better Stack Logs: https://telemetry.betterstack.com/team/t634444/tail?s=l2835439
@@ -150,10 +152,11 @@ postman/           # коллекция для тестов
 ## Ролевая модель
 
 - `user` — создаёт мемы, ставит лайки, правит свои записи  
-- `moderator` — категории, скрытие мемов  
-- `admin` — удаление пользователей/мемов, смена ролей  
+- `moderator` — просматривает все публикации, скрывает/возвращает их в ленту, создаёт и редактирует категории
+- `admin` — все права модератора, обрабатывает жалобы, удаляет пользователей/мемы и категории, меняет роли и приостанавливает/восстанавливает аккаунты в панели `/admin`
 
 Middleware: `roleGuard(requiredRole)` сравнивает иерархию `user < moderator < admin`.
+Последнего активного администратора нельзя понизить, удалить или приостановить; пользователь не может менять собственную роль, приостанавливать себя или удалять себя. Приостановленные аккаунты немедленно теряют доступ к API и не могут обновить сессию.
 
 ## Обязательные меры защиты
 
@@ -206,7 +209,7 @@ curl -X POST http://localhost:3000/auth/register \
 ```bash
 curl -c cookies.txt -X POST http://localhost:3000/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"email":"user@memes.local","password":"User#1234"}'
+  -d '{"email":"EMAIL_FROM_LOCAL_ENV","password":"PASSWORD_FROM_LOCAL_ENV"}'
 ```
 
 Список топ-мемов:

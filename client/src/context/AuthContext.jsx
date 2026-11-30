@@ -11,41 +11,40 @@ function removeAccessToken() {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
+  const [token, setToken] = useState(() => sessionStorage.getItem(ACCESS_TOKEN_KEY) || '')
   const [loading, setLoading] = useState(true)
   const [authError, setAuthError] = useState('')
 
   useEffect(() => {
     let active = true
 
-    async function restoreSession() {
-      const accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY)
-      if (!accessToken) {
-        setLoading(false)
-        return
-      }
+    function handleAuthExpired() {
+      removeAccessToken()
+      setToken('')
+      setUser(null)
+    }
 
+    window.addEventListener('memehub:auth-expired', handleAuthExpired)
+
+    async function restoreSession() {
       try {
+        let accessToken = sessionStorage.getItem(ACCESS_TOKEN_KEY)
+        if (!accessToken) {
+          accessToken = await authService.refreshAccessToken()
+          sessionStorage.setItem(ACCESS_TOKEN_KEY, accessToken)
+        }
         const currentUser = await authService.getCurrentUser()
-        if (active) setUser(currentUser)
+        if (active) {
+          setToken(sessionStorage.getItem(ACCESS_TOKEN_KEY) || accessToken)
+          setUser(currentUser)
+        }
       } catch (error) {
         if (!active) return
-        if (error.response?.status !== 401) {
-          setAuthError(error.response?.data?.error || 'Не удалось проверить сессию.')
-          setLoading(false)
-          return
-        }
-
-        try {
-          const nextToken = await authService.refreshAccessToken()
-          sessionStorage.setItem(ACCESS_TOKEN_KEY, nextToken)
-          const currentUser = await authService.getCurrentUser()
-          if (active) setUser(currentUser)
-        } catch (refreshError) {
-          if (!active) return
+        if (error.response?.status === 401) {
           removeAccessToken()
-          if (refreshError.response?.status !== 401) {
-            setAuthError(refreshError.response?.data?.error || 'Не удалось восстановить сессию.')
-          }
+          setToken('')
+        } else {
+          setAuthError(error.response?.data?.error || 'Не удалось проверить сессию.')
         }
       } finally {
         if (active) setLoading(false)
@@ -55,36 +54,55 @@ export function AuthProvider({ children }) {
     restoreSession()
     return () => {
       active = false
+      window.removeEventListener('memehub:auth-expired', handleAuthExpired)
     }
   }, [])
 
-  const signIn = useCallback(async (credentials) => {
+  const login = useCallback(async (credentials) => {
     const result = await authService.login(credentials)
     sessionStorage.setItem(ACCESS_TOKEN_KEY, result.accessToken)
     sessionStorage.setItem('memehub.user', JSON.stringify(result.user))
+    setToken(result.accessToken)
     setUser(result.user)
     setAuthError('')
     return result.user
   }, [])
 
-  const signOut = useCallback(async () => {
+  const register = useCallback((credentials) => authService.register(credentials), [])
+
+  const refreshUser = useCallback(async () => {
+    const currentUser = await authService.getCurrentUser()
+    sessionStorage.setItem('memehub.user', JSON.stringify(currentUser))
+    setUser(currentUser)
+    return currentUser
+  }, [])
+
+  const logout = useCallback(async () => {
     try {
       await authService.logout()
     } finally {
       removeAccessToken()
+      setToken('')
       setUser(null)
       setAuthError('')
     }
   }, [])
 
+  const clearAuthError = useCallback(() => setAuthError(''), [])
+
   const value = useMemo(() => ({
     user,
+    token,
     loading,
     authError,
-    signIn,
-    signOut,
-    clearAuthError: () => setAuthError(''),
-  }), [user, loading, authError, signIn, signOut])
+    login,
+    register,
+    logout,
+    refreshUser,
+    signIn: login,
+    signOut: logout,
+    clearAuthError,
+  }), [user, token, loading, authError, login, register, logout, refreshUser, clearAuthError])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

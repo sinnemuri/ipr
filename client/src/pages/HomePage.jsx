@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { listCategories } from '../api/categoryService.js'
 import { getMemeStats, listMemes } from '../api/memeService.js'
 import MemeCard from '../components/MemeCard.jsx'
@@ -16,12 +16,15 @@ function getErrorMessage(error) {
 
 export default function HomePage() {
   const { user } = useAuth()
+  const location = useLocation()
   const [categories, setCategories] = useState([])
   const [memes, setMemes] = useState([])
+  const [total, setTotal] = useState(0)
   const [stats, setStats] = useState(null)
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebounce(search.trim(), 450)
   const [categoryId, setCategoryId] = useState('')
+  const [sort, setSort] = useState('new')
   const [page, setPage] = useState(1)
   const [pages, setPages] = useState(1)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -30,10 +33,10 @@ export default function HomePage() {
   const [categoryError, setCategoryError] = useState('')
   const [statsError, setStatsError] = useState('')
   const [retryVersion, setRetryVersion] = useState(0)
-  const requestKey = JSON.stringify([page, debouncedSearch, categoryId, retryVersion])
+
+  const requestKey = JSON.stringify([page, debouncedSearch, categoryId, sort, retryVersion])
   const loading = settledRequestKey !== requestKey
   const error = requestError.key === requestKey ? requestError.message : ''
-
   const categoryOptions = useMemo(
     () => categories.map(({ id, name }) => ({ id: String(id), name })),
     [categories]
@@ -56,17 +59,18 @@ export default function HomePage() {
   useEffect(() => {
     let active = true
     const controller = new AbortController()
-
     listMemes({
       page,
       limit: PAGE_SIZE,
       search: debouncedSearch || undefined,
       categoryId: categoryId || undefined,
+      sort,
     }, { signal: controller.signal })
       .then((result) => {
         if (!active) return
         setMemes((current) => page === 1 ? result.memes : [...current, ...result.memes])
         setPages(result.pagination.pages)
+        setTotal(result.pagination.total)
         setRequestError({ key: requestKey, message: '' })
       })
       .catch((requestError) => {
@@ -80,111 +84,121 @@ export default function HomePage() {
           setLoadingMore(false)
         }
       })
-
     return () => {
       active = false
       controller.abort()
     }
-  }, [page, debouncedSearch, categoryId, retryVersion, requestKey])
+  }, [page, debouncedSearch, categoryId, sort, retryVersion, requestKey])
 
   useEffect(() => {
     let active = true
     getMemeStats()
       .then((result) => {
-        if (active) setStats(result)
-      })
-      .catch(() => {
         if (active) {
-          setStats(null)
-          setStatsError('Не удалось загрузить статистику платформы.')
+          setStats(result)
+          setStatsError('')
         }
+      })
+      .catch((requestError) => {
+        if (active) setStatsError(getErrorMessage(requestError))
       })
     return () => {
       active = false
     }
-  }, [])
+  }, [retryVersion])
 
-  function retry() {
-    setRetryVersion((version) => version + 1)
+  function retryCategories() {
+    setCategoryError('')
+    listCategories()
+      .then(setCategories)
+      .catch((requestError) => setCategoryError(getErrorMessage(requestError)))
+  }
+
+  function resetFilters(updateFilter) {
+    updateFilter()
+    setPage(1)
+    setLoadingMore(false)
   }
 
   return (
     <>
       <section className="hero">
         <div className="hero-copy">
-          <span className="eyebrow">ЛЕНТА ХОРОШЕГО НАСТРОЕНИЯ</span>
-          <h1>Мемы, которыми хочется <span>делиться.</span></h1>
-          <p>Находи смешное, публикуй своё и собирай любимую коллекцию вместе с MemeHub.</p>
+          <span className="eyebrow">ПЛАТФОРМА ДЛЯ ОБМЕНА МЕМАМИ</span>
+          <h1>Делись мемами,<br />собирай <span>лайки</span></h1>
+          <p>Место, где твой юмор найдёт своих. Загружай мемы, открывай новое и забирай заслуженные лайки.</p>
+          <Link className="button button-primary" to="/memes/new">Загрузить мем</Link>
         </div>
-        <div className="hero-sticker" aria-hidden="true">
-          <span>MEME</span>
-          <strong>☺</strong>
-          <span>HUB</span>
+        <div className="hero-sticker" aria-label="Статистика платформы">
+          <span>ПРЯМО СЕЙЧАС</span>
+          <strong>{stats ? stats.count : '—'}</strong>
+          <span>{stats ? `МЕМА • ${stats.sum} ЛАЙКОВ` : 'СТАТИСТИКА'}</span>
         </div>
       </section>
 
       <section className="feed-section" aria-labelledby="feed-title">
+        {location.state?.notice && <p className="notice" role="status">{location.state.notice}</p>}
+        <label className="search-field">
+          <img src="/figma/search.svg" alt="" width="20" height="20" />
+          <input
+            type="search"
+            placeholder="Поиск мемов по названию или описанию..."
+            value={search}
+            onChange={(event) => resetFilters(() => setSearch(event.target.value))}
+            aria-label="Поиск мемов"
+          />
+          <span className="search-shortcut" aria-hidden="true">⌘ K</span>
+        </label>
+
+        <div className="filter-toolbar">
+          <div className="category-chips" aria-label="Фильтр по категориям">
+            <button
+              className={`category-chip${categoryId ? '' : ' is-active'}`}
+              onClick={() => resetFilters(() => setCategoryId(''))}
+              type="button"
+            >
+              Все
+            </button>
+            {categoryOptions.map((category) => (
+              <button
+                className={`category-chip${categoryId === category.id ? ' is-active' : ''}`}
+                key={category.id}
+                onClick={() => resetFilters(() => setCategoryId(category.id))}
+                type="button"
+              >
+                {category.name}
+              </button>
+            ))}
+          </div>
+          <label className="sort-select">
+            <span className="sr-only">Сортировка мемов</span>
+            <select
+              value={sort}
+              onChange={(event) => resetFilters(() => setSort(event.target.value))}
+            >
+              <option value="new">Сначала новые</option>
+              <option value="top">Сначала популярные</option>
+            </select>
+            <img src="/figma/chevron-down.svg" alt="" width="16" height="16" />
+          </label>
+        </div>
+
+        <ErrorBanner message={categoryError} onRetry={retryCategories} />
+        <ErrorBanner message={statsError} onRetry={() => setRetryVersion((version) => version + 1)} />
+        <ErrorBanner message={error} onRetry={() => setRetryVersion((version) => version + 1)} />
+
         <div className="feed-heading">
           <div>
-            <span className="eyebrow">СВЕЖЕЕ ИЗ СООБЩЕСТВА</span>
-            <h1 id="feed-title">Лента мемов</h1>
-            {stats && (
-              <p className="feed-stat">
-                {stats.count} мемов · {stats.sum} лайков
-              </p>
-            )}
+            <h2 id="feed-title">Свежая порция мемов</h2>
+            <p className="feed-stat">{total} {total === 1 ? 'мем' : 'мемов'}</p>
           </div>
-          {user && (
-            <Link className="button button-primary" to="/memes/new">
-              <span aria-hidden="true">＋</span> Добавить мем
-            </Link>
-          )}
+          {user && <Link className="feed-create-link" to="/memes/new">+ Создать мем</Link>}
         </div>
-
-        <div className="filters">
-          <label className="search-field">
-            <span aria-hidden="true">⌕</span>
-            <input
-              type="search"
-              placeholder="Поиск по названию и описанию..."
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value)
-                setPage(1)
-                setLoadingMore(false)
-              }}
-              aria-label="Поиск мемов"
-            />
-          </label>
-          <label className="category-filter">
-            <span className="sr-only">Фильтр по категории</span>
-            <select
-              value={categoryId}
-              onChange={(event) => {
-                setCategoryId(event.target.value)
-                setPage(1)
-                setLoadingMore(false)
-              }}
-            >
-              <option value="">Все категории</option>
-              {categoryOptions.map((category) => (
-                <option key={category.id} value={category.id}>{category.name}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <ErrorBanner message={categoryError} onRetry={() => {
-          setCategoryError('')
-          listCategories().then(setCategories).catch((requestError) => setCategoryError(getErrorMessage(requestError)))
-        }} />
-        {statsError && <p className="muted-status" role="status">{statsError}</p>}
-        <ErrorBanner message={error} onRetry={retry} />
 
         {loading && memes.length === 0 && <Loader label="Загружаем мемы..." />}
         {!loading && !error && memes.length === 0 && (
-          <EmptyState title="Пока мемов нет">
-            Попробуйте изменить поиск или вернитесь позже.
+          <EmptyState title="Мемы пока не найдены">
+            Измените фильтры или станьте первым, кто поделится мемом.
           </EmptyState>
         )}
 
@@ -196,13 +210,14 @@ export default function HomePage() {
         {!loading && page < pages && memes.length > 0 && (
           <button
             className="button button-secondary load-more"
+            disabled={loadingMore}
             onClick={() => {
               setLoadingMore(true)
               setPage((current) => current + 1)
             }}
             type="button"
           >
-            Показать ещё
+            Загрузить ещё
           </button>
         )}
       </section>

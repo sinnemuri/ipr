@@ -31,6 +31,15 @@ const User = sequelize.define(
       allowNull: false,
       defaultValue: 'user',
     },
+    isActive: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+    },
+    suspensionReason: {
+      type: DataTypes.STRING(500),
+      allowNull: true,
+    },
     failedLoginAttempts: {
       type: DataTypes.INTEGER,
       allowNull: false,
@@ -77,6 +86,7 @@ User.prototype.toPublicJSON = function toPublicJSON() {
     email: this.email,
     username: this.username,
     role: this.role,
+    isActive: this.isActive,
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };

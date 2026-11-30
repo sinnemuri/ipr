@@ -10,12 +10,15 @@ const swaggerSpec = require('./docs/swagger');
 const { globalLimiter } = require('./middleware/rateLimiters');
 const { requireJson } = require('./middleware/contentType');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
+const { logger } = require('./utils/logger');
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
 const categoryRoutes = require('./routes/categories');
 const memeRoutes = require('./routes/memes');
+const reportRoutes = require('./routes/reports');
 
 const app = express();
+const { sequelize } = require('./models');
 let totalRequests = 0;
 
 app.set('trust proxy', 1);
@@ -71,6 +74,24 @@ app.get('/health', (req, res) => {
   });
 });
 
+app.get('/ready', async (req, res) => {
+  try {
+    await sequelize.authenticate();
+    return res.status(200).json({
+      status: 'ready',
+      database: 'ok',
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    logger.warn('readiness_check_failed', { errorName: error.name });
+    return res.status(503).json({
+      status: 'not_ready',
+      database: 'unavailable',
+      timestamp: new Date().toISOString(),
+    });
+  }
+});
+
 app.get('/metrics', (req, res) => {
   res.json({
     uptime: process.uptime(),
@@ -86,6 +107,7 @@ app.use('/auth', authRoutes);
 app.use('/users', userRoutes);
 app.use('/categories', categoryRoutes);
 app.use('/memes', memeRoutes);
+app.use('/reports', reportRoutes);
 
 app.use(notFound);
 Sentry.setupExpressErrorHandler(app);

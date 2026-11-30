@@ -22,6 +22,9 @@ async function authenticate(req, res, next) {
       logSuspicious('access_token_user_missing', { userId: payload.sub, ip: req.ip });
       return res.status(401).json({ error: 'Пользователь не найден' });
     }
+    if (user.isActive === false) {
+      return res.status(403).json({ error: 'Учётная запись приостановлена' });
+    }
 
     req.user = user;
     if (user.role === 'admin' && MUTATING_METHODS.has(req.method)) {
@@ -45,7 +48,7 @@ async function optionalAuth(req, res, next) {
   try {
     const payload = verifyAccessToken(token);
     const user = await User.findByPk(payload.sub);
-    if (user) req.user = user;
+    if (user && user.isActive !== false) req.user = user;
   } catch {
     // публичные маршруты не падают из-за битого токена
   }

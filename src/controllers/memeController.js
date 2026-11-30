@@ -1,7 +1,7 @@
 const { Op, fn, col } = require('sequelize');
 const { sequelize, Meme, Category, User, Like } = require('../models');
 const { pick } = require('../utils/sanitize');
-const { logSuspicious } = require('../utils/logger');
+const { logSuspicious, logModerationAction } = require('../utils/logger');
 const { ROLE_RANK } = require('../middleware/roleGuard');
 
 const MEME_CREATE_FIELDS = ['title', 'imageUrl', 'description', 'categoryId'];
@@ -13,10 +13,11 @@ function canModerate(user) {
 
 exports.list = async (req, res, next) => {
   try {
-    const { page, limit, categoryId, category, search, q, sort } = req.query;
+    const { page, limit, categoryId, authorId, category, search, q, sort } = req.query;
     const where = { status: 'published' };
 
     if (categoryId) where.categoryId = categoryId;
+    if (authorId) where.authorId = authorId;
     if (search || q) {
       const searchTerm = search || q;
       where[Op.or] = [
@@ -43,12 +44,54 @@ exports.list = async (req, res, next) => {
       offset: (page - 1) * limit,
     });
 
+    let likedIds = new Set();
+    if (req.user && rows.length) {
+      const likes = await Like.findAll({
+        attributes: ['memeId'],
+        where: { userId: req.user.id, memeId: { [Op.in]: rows.map(({ id }) => id) } },
+        raw: true,
+      });
+      likedIds = new Set(likes.map(({ memeId }) => Number(memeId)));
+    }
+
     res.json({
-      memes: rows,
+      memes: rows.map((meme) => ({ ...meme.toJSON(), liked: likedIds.has(Number(meme.id)) })),
       pagination: { page, limit, total: count, pages: Math.ceil(count / limit) },
     });
   } catch (err) {
     next(err);
+  }
+};
+
+exports.listForModeration = async (req, res, next) => {
+  try {
+    const { page, limit, status, search } = req.query;
+    const where = {};
+    if (status) where.status = status;
+    if (search) {
+      where[Op.or] = [
+        { title: { [Op.iLike]: `%${search}%` } },
+        { description: { [Op.iLike]: `%${search}%` } },
+      ];
+    }
+
+    const { rows, count } = await Meme.findAndCountAll({
+      where,
+      include: [
+        { model: User, as: 'author', attributes: ['id', 'username', 'role'] },
+        { model: Category, as: 'category', attributes: ['id', 'name', 'slug'] },
+      ],
+      order: [['createdAt', 'DESC']],
+      limit,
+      offset: (page - 1) * limit,
+    });
+
+    return res.json({
+      memes: rows,
+      pagination: { page, limit, total: count, pages: Math.ceil(count / limit) },
+    });
+  } catch (err) {
+    return next(err);
   }
 };
 
@@ -122,8 +165,11 @@ exports.update = async (req, res, next) => {
 
     const isOwner = meme.authorId === req.user.id;
     const isAdmin = req.user.role === 'admin';
+    const isModerator = ROLE_RANK[req.user.role] >= ROLE_RANK.moderator;
+    const patch = pick(req.body, MEME_UPDATE_FIELDS);
+    const changesContent = Object.keys(patch).some((field) => field !== 'status');
 
-    if (!isOwner && !isAdmin) {
+    if (!isOwner && !isAdmin && (!isModerator || changesContent)) {
       logSuspicious('update_foreign_meme_denied', {
         actorId: req.user.id,
         memeId: meme.id,
@@ -132,16 +178,26 @@ exports.update = async (req, res, next) => {
       return res.status(403).json({ error: 'Нельзя изменять чужой мем' });
     }
 
-    const patch = pick(req.body, MEME_UPDATE_FIELDS);
-    if (patch.status && !isAdmin) {
-      return res.status(403).json({ error: 'Статус может менять только администратор' });
+    if (patch.status !== undefined && !isModerator) {
+      return res.status(403).json({ error: 'Статус публикации может менять только модератор или администратор' });
     }
     if (patch.categoryId) {
       const category = await Category.findByPk(patch.categoryId);
       if (!category) return res.status(400).json({ error: 'Категория не найдена' });
     }
 
+    const previousStatus = meme.status;
     await meme.update(patch);
+    if (patch.status !== undefined && patch.status !== previousStatus) {
+      logModerationAction('meme_status_changed', {
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        memeId: meme.id,
+        from: previousStatus,
+        to: patch.status,
+        ip: req.ip,
+      });
+    }
     return res.json({ meme });
   } catch (err) {
     next(err);

@@ -14,6 +14,20 @@ jobs:
     name: Validate and build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: memehub
+          POSTGRES_PASSWORD: integration
+          POSTGRES_DB: memehub_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U memehub -d memehub_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -45,8 +59,16 @@ jobs:
       - name: Run backend tests
         run: npm test
 
+      - name: Run PostgreSQL integration tests
+        env:
+          TEST_DATABASE_URL: postgres://memehub:integration@localhost:5432/memehub_test
+        run: npm run test:integration
+
       - name: Lint frontend
         run: npm run lint --prefix client
+
+      - name: Run frontend component tests
+        run: npm test --prefix client
 
       - name: Build frontend
         run: npm run build --prefix client

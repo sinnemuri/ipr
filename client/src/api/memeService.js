@@ -5,6 +5,11 @@ export async function listMemes(params = {}, options = {}) {
   return data
 }
 
+export async function listMemesForModeration(params = {}, options = {}) {
+  const { data } = await api.get('/memes/moderation', { ...options, params })
+  return data
+}
+
 export async function getMeme(id, options = {}) {
   const { data } = await api.get(`/memes/${id}`, options)
   return data
@@ -38,4 +43,9 @@ export async function likeMeme(id) {
 export async function unlikeMeme(id) {
   const { data } = await api.delete(`/memes/${id}/like`)
   return data
+}
+
+export async function reportMeme(id, report) {
+  const { data } = await api.post(`/memes/${id}/reports`, report)
+  return data.report
 }

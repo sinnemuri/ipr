@@ -78,7 +78,7 @@ jobs:
               response_ok="true"
               if [ "$check_health_json" = "true" ] \
                 && { [ "$http_code" != "200" ] \
-                  || ! node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.exit(JSON.parse(s).status==="ok"?0:1)}catch{process.exit(1)}})' < "$response_file"; }; then
+                  || ! node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const v=JSON.parse(s).status;process.exit(v==="ok"||v==="ready"?0:1)}catch{process.exit(1)}})' < "$response_file"; }; then
                 response_ok="false"
               fi
             fi

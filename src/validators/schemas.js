@@ -41,9 +41,37 @@ const updateRoleSchema = Joi.object({
   role: Joi.string().valid('user', 'moderator', 'admin').required(),
 });
 
+const updateUserStatusSchema = Joi.object({
+  isActive: Joi.boolean().required(),
+  suspensionReason: Joi.string().max(500).allow('', null),
+});
+
 const userListQuerySchema = Joi.object({
   page: Joi.number().integer().min(1).default(1),
   limit: Joi.number().integer().min(1).max(50).default(20),
+});
+
+const moderationListQuerySchema = Joi.object({
+  page: Joi.number().integer().min(1).default(1),
+  limit: Joi.number().integer().min(1).max(50).default(12),
+  status: Joi.string().valid('published', 'hidden'),
+  search: Joi.string().max(80),
+});
+
+const reportCreateSchema = Joi.object({
+  reason: Joi.string().valid('spam', 'abuse', 'copyright', 'other').required(),
+  details: Joi.string().max(500).allow('', null),
+});
+
+const reportListQuerySchema = Joi.object({
+  page: Joi.number().integer().min(1).default(1),
+  limit: Joi.number().integer().min(1).max(50).default(12),
+  status: Joi.string().valid('all', 'open', 'dismissed', 'actioned').default('open'),
+});
+
+const reportResolveSchema = Joi.object({
+  status: Joi.string().valid('dismissed', 'actioned').required(),
+  resolutionNote: Joi.string().max(500).allow('', null),
 });
 
 const idParamSchema = Joi.object({
@@ -56,6 +84,7 @@ const paginationSchema = Joi.object({
   category: Joi.string().lowercase().pattern(/^[a-z0-9-]+$/).min(2).max(80),
   search: Joi.string().max(80),
   categoryId: Joi.number().integer().positive(),
+  authorId: Joi.number().integer().positive(),
   q: Joi.string().max(80),
   sort: Joi.string().valid('new', 'top').default('new'),
 });
@@ -94,7 +123,12 @@ module.exports = {
   resetPasswordSchema,
   updateUserSchema,
   updateRoleSchema,
+  updateUserStatusSchema,
   userListQuerySchema,
+  moderationListQuerySchema,
+  reportCreateSchema,
+  reportListQuerySchema,
+  reportResolveSchema,
   idParamSchema,
   paginationSchema,
   categorySchema,
