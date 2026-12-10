@@ -32,6 +32,7 @@ export default function ProfilePage() {
   const [requestError, setRequestError] = useState({ key: '', message: '' })
   const [settledRequestKey, setSettledRequestKey] = useState('')
   const [profileError, setProfileError] = useState('')
+  const [statsWarning, setStatsWarning] = useState('')
   const [savedNotice, setSavedNotice] = useState('')
   const [retryVersion, setRetryVersion] = useState(0)
   const requestKey = `${user.id}:${page}:${retryVersion}`
@@ -52,7 +53,26 @@ export default function ProfilePage() {
       .then(([profileResult, memeResult]) => {
         if (!active) return
         setProfile(profileResult.user)
-        setStats(profileResult.stats)
+      const profileStats = profileResult.stats
+      if (profileStats && Number.isFinite(profileStats.memesCount)) {
+        setStats({
+          memesCount: profileStats.memesCount,
+          likesReceived: Number.isFinite(profileStats.likesReceived)
+            ? profileStats.likesReceived
+            : null,
+        })
+        setStatsWarning(
+          Number.isFinite(profileStats.likesReceived)
+            ? ''
+            : 'Статистика лайков недоступна. Обновите backend до актуальной версии.'
+        )
+      } else {
+        setStats({
+          memesCount: memeResult.pagination.total,
+          likesReceived: null,
+        })
+        setStatsWarning('Полная статистика профиля недоступна. Обновите backend до актуальной версии.')
+      }
         setMemes((current) => page === 1 ? memeResult.memes : [...current, ...memeResult.memes])
         setPages(memeResult.pagination.pages)
         setRequestError({ key: requestKey, message: '' })
@@ -145,8 +165,9 @@ export default function ProfilePage() {
         </div>
         <div className="profile-stats">
           <span>Опубликовано: {stats.memesCount} {stats.memesCount === 1 ? 'мем' : 'мемов'}</span>
-          <span>Получено лайков: {stats.likesReceived}</span>
+          <span>Получено лайков: {stats.likesReceived ?? '—'}</span>
         </div>
+        {statsWarning && <p className="notice" role="status">{statsWarning}</p>}
         {profileError && <p className="error-banner" role="alert">{profileError}</p>}
         {savedNotice && <p className="notice" role="status">{savedNotice}</p>}
       </section>
