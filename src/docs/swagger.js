@@ -1,5 +1,4 @@
 const swaggerJsdoc = require('swagger-jsdoc');
-const env = require('../config/env');
 
 const spec = swaggerJsdoc({
   definition: {
@@ -10,7 +9,7 @@ const spec = swaggerJsdoc({
       description:
         'Безопасный REST API платформы обмена мемами (лайки, рейтинг, категории). Access-токен передаётся в Authorization: Bearer, refresh-токен — в httpOnly cookie.',
     },
-    servers: [{ url: `http://localhost:${env.port}`, description: 'Локальный сервер' }],
+    servers: [{ url: '/', description: 'Текущий сервер' }],
     components: {
       securitySchemes: {
         bearerAuth: {
